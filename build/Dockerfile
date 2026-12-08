@@ -115,6 +115,13 @@ RUN curl -LO https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-am
 # -------------------------------------------------------------
 RUN dnf install -y glibc-langpack-ko
 
+# JJOBS-10988: libbrotli 보안 패치 (CVE-2026-111497)
+# 전체 OS 갱신 없이 수정 패키지가 제공되는 저장소에서 libbrotli만 갱신한다.
+RUN dnf install -y libbrotli-1.1.0-1.amzn2023.0.2 \
+    --releasever=2023.12.20261026 \
+    --setopt=amazonlinux.skip_if_unavailable=False \
+    && dnf clean all
+
 # timezone setting
 RUN ln -snf /usr/share/zoneinfo/Asia/Seoul /etc/localtime
 
