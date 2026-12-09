@@ -3,6 +3,19 @@ Kubernetes(이하 k8s) 환경에서 J-Jobs v2를 서비스하기 위한 방법�
 >기타 관련된 자세한 문의사항은 j-jobs@lgcns.com으로 연락주시기 바랍니다.
 
 ## 준비사항
+### 내장 kubectl 및 권장 클러스터 버전
+
+k8sJob 사용 시 아래 Kubernetes 클러스터 버전을 권장한다. 현재까지 정식 출시된 J-Jobs 이미지 기준이며, EKS에도 동일하게 적용된다.
+
+| J-Jobs 이미지 | 내장 kubectl | 권장 클러스터 버전 |
+|---|---|---|
+| v2.11.4 미만 | v1.31.0 | v1.30 ~ v1.32 |
+| v2.11.4 이상 | v1.36.8 | v1.35 ~ v1.37 |
+
+권장 범위는 [kubectl 공식 버전 호환 정책](https://kubernetes.io/releases/version-skew-policy/)의 API 서버 대비 마이너 버전 ±1을 기준으로 하며, J-Jobs의 전체 조합 검증 완료를 의미하지 않는다. 범위 밖에서도 동작할 수 있으나 별도 호환성 검증이 필요하다. 클러스터 자체의 지원 종료 여부는 별도로 확인해야 한다.
+
+지원 종료 환경은 별도 검증 및 예외 이미지 대상으로 관리한다.
+
 ### J-Jobs Meta DB
 J-Jobs를 위한 Meta DBMS가 사전에 구성되어야 한다. 기존에 사용 중인 DBMS가 있을 경우, J-Jobs에서 사용할 수 있는 DB 계정을 준비한다. J-Jobs에서는 현재 Oracle, MariaDB, MySQL, PostgreSQL를 Meta DBMS로 지원한다.
 
@@ -601,3 +614,11 @@ aws sts get-caller-identity
 
 - 현재 이미지는 EKS 만 지원한다. GKE / AKS 의 경우 `gcloud` / `az` CLI 가 이미지에 포함되어 있지 않아 향후 별도 image variant 또는 init container 전략으로 확장 예정이다.
 - `raw` / `incluster` provider의 `alias` 에는 `.`(마침표)를 사용할 수 없다. entrypoint가 `kubectl config set users.<alias>-sa.tokenFile` 로 등록하는데, alias에 `.`이 있으면 dot 경로가 중첩 파싱되어 context는 등록되나 인증이 동작하지 않는다(예: `prod.a` → `prod-a`로 대체). `eks` provider는 이 제약이 없다.
+
+## 이미지 직접 빌드
+
+이미지를 직접 빌드하려면 Docker BuildKit과 제품 설치 파일이 필요하다. 저장소 루트에서 설치 파일을 `build/installer/jjob_installer_linux_x64.sh`에 준비한 뒤 아래 명령을 실행한다. 현재 지원 아키텍처는 Linux x86_64이다.
+
+```bash
+DOCKER_BUILDKIT=1 docker build --pull --platform linux/amd64 -t jjobs:custom ./build
+```
