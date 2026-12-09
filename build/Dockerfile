@@ -4,7 +4,13 @@
 
 # Pull base image
 # ---------------
-FROM amazonlinux:2023 as base
+FROM amazonlinux:2023.12.20261127.0@sha256:3d8551cc614021b91b8079a8924cc32b8e95c556da686740db2ac38dec438987 AS base
+
+# 베이스 이미지 이후 공개된 보안 패치는 이 저장소 릴리스에서 적용한다.
+ARG AL2023_RELEASE=2023.12.20261204
+ARG AWS_CLI_VERSION=2.43.5
+ARG KUBECTL_VERSION=v1.36.8
+ARG JQ_VERSION=1.8.2
 
 # Maintainer
 # ----------
@@ -53,8 +59,8 @@ ENV ON_BOOT=yes \
 
 # Install Util
 # -------------------------------------------------------------
-RUN dnf update -y \
-    && dnf -y install wget \
+RUN dnf upgrade -y --releasever=${AL2023_RELEASE} --setopt=amazonlinux.skip_if_unavailable=False \
+    && dnf -y --releasever=${AL2023_RELEASE} --setopt=amazonlinux.skip_if_unavailable=False install wget \
     openssh-server openssh-clients \
     hostname \
     tar \
@@ -98,22 +104,36 @@ ENV AWS_PAGER=""
 
 # aws-cli
 # -------------------------------------------------------------
-RUN curl https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o awscliv2.zip \
+COPY keys/aws-cli.asc /tmp/aws-cli.asc
+RUN curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWS_CLI_VERSION}.zip" -o awscliv2.zip \
+    && curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-${AWS_CLI_VERSION}.zip.sig" -o awscliv2.zip.sig \
+    && mkdir -m 700 /tmp/aws-cli-gnupg \
+    && gpg --batch --dearmor --output /tmp/aws-cli-gnupg/aws-cli.gpg /tmp/aws-cli.asc \
+    && gpg --batch --homedir /tmp/aws-cli-gnupg --no-default-keyring \
+       --keyring /tmp/aws-cli-gnupg/aws-cli.gpg --verify awscliv2.zip.sig awscliv2.zip \
     && unzip awscliv2.zip \
     && ./aws/install \
-    && rm -rf awscliv2.zip ./aws
+    && aws --version \
+    && rm -rf awscliv2.zip awscliv2.zip.sig ./aws /tmp/aws-cli.asc /tmp/aws-cli-gnupg
 
 # kubectl
 # -------------------------------------------------------------
-RUN curl -LO https://storage.googleapis.com/kubernetes-release/release/$(curl -s https://storage.googleapis.com/kubernetes-release/release/stable.txt)/bin/linux/amd64/kubectl \
-    && chmod +x ./kubectl \
-    && mv ./kubectl /usr/local/bin
+RUN curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /tmp/kubectl \
+    && curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256" -o /tmp/kubectl.sha256 \
+    && echo "$(cat /tmp/kubectl.sha256)  /tmp/kubectl" | sha256sum -c - \
+    && install -m 755 /tmp/kubectl /usr/local/bin/kubectl \
+    && kubectl version --client -o yaml \
+    && rm -f /tmp/kubectl /tmp/kubectl.sha256
 
 # jq (CVE-2026-32316 대응: 공식 정적 바이너리 사용)
 # -------------------------------------------------------------
-RUN curl -LO https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64 \
-    && chmod +x ./jq-linux-amd64 \
-    && mv ./jq-linux-amd64 /usr/local/bin/jq
+RUN curl -fsSL "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/jq-linux-amd64" -o /tmp/jq-linux-amd64 \
+    && curl -fsSL "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/sha256sum.txt" -o /tmp/jq-sha256sum.txt \
+    && (cd /tmp && awk '$2 == "jq-linux-amd64" { print; found=1 } END { if (!found) exit 1 }' jq-sha256sum.txt > jq.sha256 \
+        && sha256sum -c jq.sha256) \
+    && install -m 755 /tmp/jq-linux-amd64 /usr/local/bin/jq \
+    && jq --version \
+    && rm -f /tmp/jq-linux-amd64 /tmp/jq-sha256sum.txt /tmp/jq.sha256
 
 # timezone setting
 RUN ln -snf /usr/share/zoneinfo/Asia/Seoul /etc/localtime
